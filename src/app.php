@@ -70,6 +70,8 @@ function e(mixed $text): string
 
 function start_page(): void
 {
+    // Without this, dates follow the server's setting (UTC here, Europe/Berlin on many XAMPP installs).
+    date_default_timezone_set(config('APP_TIMEZONE', 'Asia/Kolkata'));
     header("Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; form-action 'self'");
     header('X-Content-Type-Options: nosniff');
     header('Cache-Control: no-store');
