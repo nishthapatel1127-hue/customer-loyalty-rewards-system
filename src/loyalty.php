@@ -57,16 +57,26 @@ function register(string $name, string $phone, string $password): int
 
 function login(string $phone, string $password, string $ip): int
 {
-    if (recent_events('login_fail', $phone, FAILURE_WINDOW) >= MAX_FAILURES
-        || recent_events('login_fail_ip', $ip, FAILURE_WINDOW) >= 30) {
+    // Count the attempt BEFORE the slow password check, under the write lock.
+    // Counting afterwards let parallel requests all pass the limit.
+    $attempt = transaction(function () use ($phone, $ip): ?array {
+        if (recent_events('login_fail', $phone, FAILURE_WINDOW) >= MAX_FAILURES
+            || recent_events('login_fail_ip', $ip, FAILURE_WINDOW) >= 30) {
+            return null;
+        }
+        log_event('login_fail', $phone);
+        $first = (int) db()->lastInsertId();
+        log_event('login_fail_ip', $ip);
+        return [$first, (int) db()->lastInsertId()];
+    });
+    if ($attempt === null) {
         throw new InvalidArgumentException('Too many failed logins. Try again in 15 minutes.');
     }
     $row = query('SELECT id, password_hash FROM customers WHERE phone = ?', [$phone])->fetch();
     if (!$row || !password_verify($password, $row['password_hash'])) {
-        log_event('login_fail', $phone);
-        log_event('login_fail_ip', $ip);
         throw new InvalidArgumentException('Wrong mobile number or password.');
     }
+    query('DELETE FROM events WHERE id IN (?, ?)', $attempt); // success is not a failure
     return (int) $row['id'];
 }
 

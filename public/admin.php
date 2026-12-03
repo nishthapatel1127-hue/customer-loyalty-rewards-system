@@ -12,13 +12,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         require_csrf();
         $action = post('action');
         if ($action === 'login') {
-            if (recent_events('admin_fail', $ip, FAILURE_WINDOW) >= MAX_FAILURES) {
+            $allowed = transaction(function () use ($ip): bool {
+                if (recent_events('admin_fail', $ip, FAILURE_WINDOW) >= MAX_FAILURES) {
+                    return false;
+                }
+                log_event('admin_fail', $ip);
+                return true;
+            });
+            if (!$allowed) {
                 throw new InvalidArgumentException('Too many failed logins. Try again in 15 minutes.');
             }
             if (secret('ADMIN_PASSWORD') === '' || !hash_equals(secret('ADMIN_PASSWORD'), post('password'))) {
-                log_event('admin_fail', $ip);
                 throw new InvalidArgumentException('Wrong password, or ADMIN_PASSWORD is not set in .env.');
             }
+            query("DELETE FROM events WHERE type = 'admin_fail' AND actor = ?", [$ip]);
             session_regenerate_id(true);
             $_SESSION['owner'] = true;
             redirect('admin.php', 'Signed in.');

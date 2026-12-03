@@ -134,6 +134,21 @@ do {
 $statuses = array_map(fn ($h) => curl_getinfo($h, CURLINFO_RESPONSE_CODE), $handles);
 check('same code at once: exactly one succeeds', count(array_keys($statuses, 303)) === 1 && count(array_keys($statuses, 422)) === 9);
 check('points awarded only once', array_sum(array_map('balance', $ids)) === 50);
+// Twenty wrong passwords sent at once must not all be checked.
+register('Target', '9111111111', 'password-t');
+$multi = curl_multi_init();
+$handles = [];
+for ($i = 0; $i < 20; $i++) {
+    $jar = "$tmp/g$i.jar";
+    $handles[] = client("$base/index.php", $jar, ['csrf' => token("$base/index.php", $jar), 'action' => 'login', 'phone' => '9111111111', 'password' => "guess-$i"]);
+    curl_multi_add_handle($multi, end($handles));
+}
+do {
+    curl_multi_exec($multi, $running);
+    curl_multi_select($multi);
+} while ($running);
+$checked = count(array_filter($handles, fn ($h) => str_contains((string) curl_multi_getcontent($h), 'Wrong mobile number')));
+check("parallel guessing: at most 5 passwords checked (got $checked)", $checked <= 5);
 proc_terminate($server);
 
 echo "\n$passed passed, $failed failed\n";
